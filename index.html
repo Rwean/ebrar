@@ -2,248 +2,118 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#040203">
-  <meta name="description" content="Karanlıkta ışıldayan beyaz zambaklar.">
-  <title>Beyaz Zambaklar</title>
+  <meta name="description" content="Karanlıkta ışıldayan beyaz zambak buketi.">
+  <title>Sana Özel — Beyaz Zambaklar</title>
   <style>
     :root { color-scheme: dark; background: #040203; }
     * { box-sizing: border-box; }
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #040203; }
-    body { display: grid; place-items: center; touch-action: manipulation; }
-    #frame { position: relative; width: min(100vw, 56.25vh); height: min(100vh, 177.7778vw); overflow: hidden; background: #040203; }
-    canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-    #scene { display: none; }
-    #hint { position: absolute; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
-      text-align: center; color: rgba(230,220,210,.42); font: 11px/1.4 system-ui,sans-serif;
-      letter-spacing: .12em; pointer-events: none; transition: opacity .8s; }
-    #frame.playing #hint { opacity: 0; }
-    @media (max-aspect-ratio: 9/16) { #frame { width: 100vw; height: 100vh; } }
+    html, body { margin: 0; width: 100%; min-height: 100%; overflow: hidden; background: #040203; }
+    body { min-height: 100svh; display: grid; place-items: center; }
+    main { width: min(100vw, 56.25vh); height: min(100svh, 177.78vw); position: relative; overflow: hidden; background: #040203; }
+    svg { display: block; width: 100%; height: 100%; }
+    .glow { animation: breathe 5s ease-in-out infinite alternate; transform-origin: center; }
+    .flower-a { animation: sway-a 6.8s ease-in-out infinite; transform-origin: 195px 320px; }
+    .flower-b { animation: sway-b 7.6s ease-in-out infinite; transform-origin: 112px 430px; }
+    .bud { animation: sway-a 6s ease-in-out infinite; transform-origin: 264px 520px; }
+    .spark { animation: twinkle 2.8s ease-in-out infinite alternate; }
+    .spark:nth-child(2n) { animation-delay: -1.2s; }
+    .spark:nth-child(3n) { animation-delay: -.6s; }
+    @keyframes breathe { from { opacity: .22; } to { opacity: .58; } }
+    @keyframes sway-a { 0%,100% { transform: rotate(-.7deg); } 50% { transform: rotate(.7deg); } }
+    @keyframes sway-b { 0%,100% { transform: rotate(.7deg); } 50% { transform: rotate(-.7deg); } }
+    @keyframes twinkle { from { opacity: .12; } to { opacity: .92; } }
+    @media (max-aspect-ratio: 9/16) { main { width: 100vw; height: 100svh; } }
+    @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration: 12s !important; } }
   </style>
 </head>
 <body>
-  <main id="frame" aria-label="Karanlık fonda parlayan beyaz zambak buketi">
-    <canvas id="scene"></canvas>
-    <canvas id="art"></canvas>
-    <div id="hint">DURAKLATMAK İÇİN DOKUN</div>
-  </main>
-<script>
-(() => {
-  'use strict';
-  const frame = document.querySelector('#frame');
-  const art = document.querySelector('#art');
-  const out = art.getContext('2d', { alpha: false });
-  const scene = document.querySelector('#scene');
-  const ctx = scene.getContext('2d', { alpha: false });
-  const TAU = Math.PI * 2;
-  const ramps = [' .,:;~', '.,:;+*#', '.,:;+*', '.:+*', '.:;+*', '.:+*', '.+*', '=+*'];
-  const ink = [0.30, 0.59, 0.11];
-  let width = 1, height = 1, cellW = 8, cellH = 10, cols = 1, rows = 1;
-  let start = performance.now(), pausedAt = 0, paused = false, last = 0, frameId;
-  let stars = [];
-
-  function resize() {
-    const box = frame.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    width = box.width; height = box.height;
-    scene.width = Math.max(1, Math.round(width * .48));
-    scene.height = Math.max(1, Math.round(height * .48));
-    art.width = Math.round(width * dpr); art.height = Math.round(height * dpr);
-    out.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const fontSize = Math.max(7, Math.min(10, Math.round(width / 48)));
-    out.font = `bold ${fontSize}px Consolas, "Courier New", monospace`;
-    cellW = Math.max(5, out.measureText('0').width);
-    cellH = fontSize * .96;
-    cols = Math.ceil(width / cellW); rows = Math.ceil(height / cellH);
-    stars = Array.from({ length: 120 }, (_, i) => ({
-      x: random(), y: random(), r: .3 + random() * 1.0,
-      speed: .45 + random() * 1.8, phase: random() * TAU,
-      warm: i % 5 === 0
-    }));
-  }
-  function random() { // stable seeded star field
-    random.seed = (random.seed * 1664525 + 1013904223) >>> 0;
-    return random.seed / 4294967296;
-  }
-  random.seed = 23;
-  new ResizeObserver(resize).observe(frame);
-  resize();
-
-  function glow(x, y, r, rgb, alpha) {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(${rgb},${alpha})`);
-    g.addColorStop(.34, `rgba(${rgb},${alpha * .28})`);
-    g.addColorStop(1, `rgba(${rgb},0)`);
-    ctx.fillStyle = g; ctx.fillRect(x-r, y-r, r*2, r*2);
-  }
-
-  function drawBackground(t) {
-    ctx.fillStyle = '#040203'; ctx.fillRect(0, 0, width, height);
-    const haze = ctx.createRadialGradient(width*.5, height*.5, 0, width*.5, height*.5, height*.68);
-    haze.addColorStop(0, 'rgba(65,49,46,.20)');
-    haze.addColorStop(.45, 'rgba(35,22,23,.12)');
-    haze.addColorStop(1, 'rgba(4,2,3,0)');
-    ctx.fillStyle = haze; ctx.fillRect(0,0,width,height);
-    // Quiet smoke-like veils behind the bouquet.
-    for (let i=0;i<5;i++) {
-      const x=width*(.20+i*.15)+Math.sin(t*.12+i*2)*width*.025;
-      const y=height*(.48+i*.055)+Math.cos(t*.16+i)*height*.025;
-      glow(x,y,width*.27, i%2 ? '177,137,124' : '120,103,92', .055);
-    }
-    for (const s of stars) {
-      const a=.12+.62*(.5+.5*Math.sin(t*s.speed+s.phase));
-      ctx.beginPath();ctx.arc(s.x*width,s.y*height,s.r,0,TAU);
-      ctx.fillStyle=s.warm?`rgba(255,229,190,${a})`:`rgba(255,249,238,${a})`;
-      ctx.shadowColor=s.warm?'#ffdca6':'#fff';ctx.shadowBlur=5;ctx.fill();ctx.shadowBlur=0;
-    }
-  }
-
-  function drawLeaf(x,y,angle,len,wide,t,amount=1) {
-    if(amount<=0)return;
-    ctx.save();ctx.globalAlpha=amount;
-    ctx.translate(x,y);ctx.rotate(angle+Math.sin(t*.55+x)*.018);
-    ctx.beginPath();ctx.moveTo(0,0);
-    ctx.bezierCurveTo(len*.24,-wide,len*.74,-wide*.74,len,0);
-    ctx.bezierCurveTo(len*.74,wide*.74,len*.24,wide*.42,0,0);
-    const g=ctx.createLinearGradient(0,-wide,len,wide);
-    g.addColorStop(0,'#cde7ad');g.addColorStop(.30,'#85b875');g.addColorStop(.68,'#46734c');g.addColorStop(1,'#19372a');
-    ctx.fillStyle=g;ctx.shadowColor='#a6e695';ctx.shadowBlur=9;ctx.fill();ctx.shadowBlur=0;
-    ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(len*.48,-wide*.04,len,0);
-    ctx.strokeStyle='rgba(236,255,215,.55)';ctx.lineWidth=1;ctx.stroke();ctx.restore();
-  }
-
-  function drawStem(a,b,bend=0,amount=1) {
-    if(amount<=0)return;
-    ctx.save();ctx.globalAlpha=amount;
-    ctx.beginPath();ctx.moveTo(a[0],a[1]);
-    ctx.bezierCurveTo(a[0]+bend,a[1]+(b[1]-a[1])*.34,b[0]-bend*.5,b[1]-(b[1]-a[1])*.24,b[0],b[1]);
-    const g=ctx.createLinearGradient(a[0],a[1],b[0],b[1]);
-    g.addColorStop(0,'#abc982');g.addColorStop(.46,'#58804a');g.addColorStop(1,'#29452e');
-    ctx.strokeStyle=g;ctx.lineWidth=Math.max(2,width*.008);ctx.lineCap='round';
-    ctx.shadowColor='#9cce79';ctx.shadowBlur=5;ctx.stroke();ctx.shadowBlur=0;ctx.restore();
-  }
-
-  function petalPath(len, wide) {
-    ctx.beginPath();ctx.moveTo(0,0);
-    ctx.bezierCurveTo(-wide*.45,-len*.23,-wide*.70,-len*.68,-wide*.20,-len*.94);
-    ctx.quadraticCurveTo(0,-len*1.06,wide*.20,-len*.94);
-    ctx.bezierCurveTo(wide*.70,-len*.68,wide*.45,-len*.23,0,0);
-    ctx.closePath();
-  }
-
-  function drawLily(x,y,size,rotation,t,phase,bloom) {
-    const breath=1+.012*Math.sin(t*.9+phase);
-    glow(x,y,size*1.55,'255,239,214',.13);
-    ctx.save();ctx.translate(x,y);ctx.rotate(rotation+Math.sin(t*.32+phase)*.012);ctx.scale(size*breath,size*breath);
-    // Six long, recurved white tepals in alternating layers.
-    const order=[1,3,5,0,2,4];
-    for(const k of order){
-      ctx.save();ctx.rotate(TAU*k/6);
-      const outer=k%2===0, len=(outer?1.25:1.08)*(.48+.52*bloom), wide=outer?.31:.245;
-      ctx.rotate((outer?-.23:.16)+(1-bloom)*.50);
-      petalPath(len,wide);
-      const shade=ctx.createLinearGradient(0,-len,0,.04);
-      shade.addColorStop(0,'#fffefa');shade.addColorStop(.38,'#ffffff');
-      shade.addColorStop(.77,'#f5f2e9');shade.addColorStop(1,'#d8d5ca');
-      ctx.fillStyle=shade;ctx.shadowColor='rgba(255,248,231,.72)';ctx.shadowBlur=13;ctx.fill();ctx.shadowBlur=0;
-      ctx.strokeStyle='rgba(255,255,250,.72)';ctx.lineWidth=.006;ctx.stroke();
-      // Delicate ivory veins and the pale golden throat.
-      for(let v=-2;v<=2;v++){
-        ctx.beginPath();ctx.moveTo(v*.023,-.08);
-        ctx.quadraticCurveTo(v*.045,-len*.46,v*.072,-len*.86);
-        ctx.strokeStyle=v===0?'rgba(255,255,247,.68)':'rgba(198,187,160,.25)';
-        ctx.lineWidth=v===0?.007:.004;ctx.stroke();
-      }
-      const throat=ctx.createRadialGradient(0,-.16,.01,0,-.20,.31);
-      throat.addColorStop(0,'rgba(223,185,99,.72)');throat.addColorStop(1,'rgba(250,238,206,0)');
-      ctx.fillStyle=throat;ctx.beginPath();ctx.ellipse(0,-.20,.105,.29,0,0,TAU);ctx.fill();
-      ctx.restore();
-    }
-    // Six golden anthers and a slightly longer central pistil.
-    for(let k=0;k<7;k++){
-      const pistil=k===6, a=TAU*k/6+.24;
-      const reach=pistil?.78:.64, spread=pistil?.07:.20;
-      const ex=Math.cos(a)*spread, ey=-reach;
-      ctx.beginPath();ctx.moveTo(0,-.035);
-      ctx.quadraticCurveTo(ex*.5,-reach*.43,ex,ey);
-      ctx.strokeStyle=pistil?'#fff0d1':'#fff4df';ctx.lineWidth=pistil?.014:.011;
-      ctx.shadowColor='#fff0d1';ctx.shadowBlur=4;ctx.stroke();ctx.shadowBlur=0;
-      ctx.beginPath();ctx.ellipse(ex,ey,pistil?.043:.057,pistil?.026:.024,a,0,TAU);
-      ctx.fillStyle=pistil?'#f2dcb0':'#bd8437';ctx.shadowColor='#ffd78d';ctx.shadowBlur=6;ctx.fill();ctx.shadowBlur=0;
-    }
-    ctx.restore();
-  }
-
-  function drawBouquet(t) {
-    const unit=Math.min(width,height*.56);
-    const knot=[width*.52,height*.84];
-    // Two lily heads follow the source LILIES layout and staggered bloom times.
-    const flowerA=[width*.52,height*.31], flowerB=[width*.30,height*.46];
-    const stemA=smoothstep(0,1.4,t), stemB=smoothstep(.12,1.4,t);
-    const leafGrowth=smoothstep(.9,1.9,t), budGrowth=smoothstep(1.3,2.8,t);
-    drawStem(knot,flowerA,-width*.035,stemA);
-    drawStem(knot,flowerB,width*.06,stemB);
-    drawLeaf(width*.51,height*.69,-2.86,width*.25,width*.048,t,leafGrowth);
-    drawLeaf(width*.53,height*.72,-.27,width*.29,width*.052,t,leafGrowth);
-    drawLeaf(width*.51,height*.76,2.76,width*.21,width*.041,t,leafGrowth);
-    drawLeaf(width*.52,height*.65,-1.56,width*.18,width*.036,t,leafGrowth);
-    drawLeaf(width*.54,height*.77,.85,width*.16,width*.032,t,leafGrowth);
-    const bloomA=smoothstep(1.6,3.5,t), bloomB=smoothstep(1.0,3.0,t);
-    drawLily(...flowerA,unit*.36,-.12,t,.2,bloomA);
-    drawLily(...flowerB,unit*.33,-.48,t,1.7,bloomB);
-    // The source includes a third closed flower bud beside the lily heads.
-    const bx=width*.68,by=height*.61,bs=unit*.115*budGrowth;
-    if(budGrowth<=0)return;
-    ctx.save();ctx.translate(bx,by);ctx.rotate(.34+Math.sin(t*.5)*.025);ctx.scale(bs,bs);
-    ctx.beginPath();ctx.moveTo(0,.12);ctx.bezierCurveTo(-.37,-.08,-.25,-.80,0,-1.0);
-    ctx.bezierCurveTo(.25,-.80,.37,-.08,0,.12);ctx.closePath();
-    const bud=ctx.createLinearGradient(-.22,-.7,.20,.1);bud.addColorStop(0,'#fffefa');bud.addColorStop(.65,'#e9e6dc');bud.addColorStop(1,'#7ca36a');
-    ctx.fillStyle=bud;ctx.shadowColor='#fff1d8';ctx.shadowBlur=8;ctx.fill();ctx.shadowBlur=0;ctx.restore();
-    // Soft glimmer gathered around the bouquet knot.
-    glow(knot[0],knot[1],unit*.23,'255,224,180',.14);
-  }
-
-  function paintAscii() {
-    const pixels=ctx.getImageData(0,0,scene.width,scene.height).data;
-    out.setTransform(art.width/width,0,0,art.height/height,0,0);
-    out.fillStyle='#040203';out.fillRect(0,0,width,height);
-    out.font=`bold ${Math.max(7,Math.min(10,Math.round(width/48)))}px Consolas, "Courier New", monospace`;
-    out.textBaseline='middle';
-    const sx=scene.width/cols,sy=scene.height/rows;
-    for(let row=0;row<rows;row++){
-      const py=Math.min(scene.height-1,Math.floor((row+.5)*sy));
-      for(let col=0;col<cols;col++){
-        const px=Math.min(scene.width-1,Math.floor((col+.5)*sx));
-        const i=(py*scene.width+px)*4;
-        let r=pixels[i],g=pixels[i+1],b=pixels[i+2];
-        const light=r*ink[0]+g*ink[1]+b*ink[2];
-        if(light<10)continue;
-        const kind=(g>r*1.12&&g>b*.9)?2:(r>b*1.18&&r>g*1.05?6:(light>175?1:0));
-        const ramp=ramps[kind],ch=ramp[Math.min(ramp.length-1,Math.floor(Math.min(.999,light/255)*ramp.length))];
-        out.fillStyle=`rgb(${r},${g},${b})`;
-        out.fillText(ch,col*cellW,row*cellH+cellH*.52);
-      }
-    }
-  }
-
-  function render(now) {
-    frameId=requestAnimationFrame(render);
-    if(paused||now-last<33)return;
-    last=now;
-    const elapsed=(now-start)/1000;
-    const t=elapsed<4?elapsed:4+(elapsed-4)%11;
-    ctx.setTransform(scene.width/width,0,0,scene.height/height,0,0);
-    drawBackground(t);drawBouquet(t);paintAscii();
-  }
-  function toggle() {
-    if(paused){start+=performance.now()-pausedAt;paused=false;frame.classList.add('playing');}
-    else{paused=true;pausedAt=performance.now();frame.classList.remove('playing');}
-  }
-  frame.addEventListener('click',toggle);
-  window.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();toggle();}});
-  window.addEventListener('resize',resize,{passive:true});
-  frameId=requestAnimationFrame(render);
-})();
-</script>
+<main aria-label="Beyaz zambak buketi">
+<svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="title desc">
+  <title id="title">Sana özel, beyaz zambaklar</title>
+  <desc id="desc">Karanlık ve hafif dumanlı fonda iki beyaz zambak, bir tomurcuk ve yeşil yapraklardan oluşan animasyonlu buket.</desc>
+  <defs>
+    <radialGradient id="night"><stop stop-color="#211719"/><stop offset=".56" stop-color="#100a0c"/><stop offset="1" stop-color="#040203"/></radialGradient>
+    <radialGradient id="aura"><stop stop-color="#fff0d3" stop-opacity=".55"/><stop offset=".32" stop-color="#d6a990" stop-opacity=".16"/><stop offset="1" stop-color="#d6a990" stop-opacity="0"/></radialGradient>
+    <linearGradient id="petal" x1="0" y1="-1" x2=".25" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#fffefa"/><stop offset=".38" stop-color="#fff"/><stop offset=".75" stop-color="#f1eee5"/><stop offset="1" stop-color="#c9c5b9"/></linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2=".2"><stop stop-color="#c6dfa2"/><stop offset=".28" stop-color="#83ad69"/><stop offset=".7" stop-color="#426c48"/><stop offset="1" stop-color="#162e25"/></linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#9fbf77"/><stop offset=".48" stop-color="#557c47"/><stop offset="1" stop-color="#263f2b"/></linearGradient>
+    <radialGradient id="throat"><stop stop-color="#d8b66f" stop-opacity=".7"/><stop offset="1" stop-color="#f8edcf" stop-opacity="0"/></radialGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="13"/></filter>
+    <filter id="petalGlow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <g id="tepal">
+      <path d="M0 0 C-8-18-23-43-19-68 C-17-88-7-103 0-111 C8-102 19-87 20-68 C23-43 8-18 0 0Z" fill="url(#petal)" stroke="#fffdf6" stroke-opacity=".78" stroke-width="1.3" filter="url(#petalGlow)"/>
+      <path d="M0-7 C-1-35-5-70 0-101" fill="none" stroke="#fffef5" stroke-opacity=".7" stroke-width="1.2"/>
+      <path d="M-2-16 C-8-44-13-70-13-83 M2-16 C8-44 13-70 14-83" fill="none" stroke="#b8ae98" stroke-opacity=".32" stroke-width=".8"/>
+      <ellipse cx="0" cy="-28" rx="9" ry="27" fill="url(#throat)"/>
+    </g>
+    <g id="lily">
+      <circle r="105" fill="url(#aura)" class="glow"/>
+      <g opacity=".97">
+        <use href="#tepal" transform="rotate(0) scale(1 .94)"/>
+        <use href="#tepal" transform="rotate(60) scale(.88 1.04)"/>
+        <use href="#tepal" transform="rotate(120) scale(1 .96)"/>
+        <use href="#tepal" transform="rotate(180) scale(.88 1.05)"/>
+        <use href="#tepal" transform="rotate(240) scale(1 .96)"/>
+        <use href="#tepal" transform="rotate(300) scale(.90 1.02)"/>
+      </g>
+      <g fill="none" stroke="#fff1d2" stroke-linecap="round" filter="url(#petalGlow)">
+        <path d="M0-4 Q-3-36-28-63" stroke-width="2.2"/><path d="M0-4 Q-1-43 0-76" stroke-width="2.6"/>
+        <path d="M0-4 Q10-40 29-61" stroke-width="2.2"/><path d="M0-4 Q28-25 53-31" stroke-width="2"/>
+        <path d="M0-4 Q-27-25-51-31" stroke-width="2"/><path d="M0-4 Q4-50 7-83" stroke-width="2.5"/>
+      </g>
+      <g fill="#c38a3b" stroke="#ffe0a0" stroke-width="1.2" filter="url(#petalGlow)">
+        <ellipse cx="-28" cy="-63" rx="5.5" ry="3.2" transform="rotate(-42 -28 -63)"/>
+        <ellipse cx="0" cy="-76" rx="5.5" ry="3.2"/><ellipse cx="29" cy="-61" rx="5.5" ry="3.2" transform="rotate(40 29 -61)"/>
+        <ellipse cx="53" cy="-31" rx="5.5" ry="3.2" transform="rotate(25 53 -31)"/><ellipse cx="-51" cy="-31" rx="5.5" ry="3.2" transform="rotate(-25 -51 -31)"/>
+      </g>
+      <path d="M0-5 Q4-53 8-91" fill="none" stroke="#fff0cd" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="8" cy="-91" rx="7" ry="5" fill="#f2ddb0" stroke="#fff0d0"/>
+    </g>
+    <g id="leafShape">
+      <path d="M0 0 C22-17 55-35 103-28 C83-8 46 8 0 0Z" fill="url(#leaf)" stroke="#9bc27a" stroke-opacity=".65" stroke-width="1.2"/>
+      <path d="M0 0 Q52-15 103-28" fill="none" stroke="#e0f3bd" stroke-opacity=".65" stroke-width="1.2"/>
+    </g>
+    <g id="star"><path d="M0-4V4 M-4 0H4" stroke="#fff5de" stroke-width="1.2" stroke-linecap="round"/><circle r="1.2" fill="#fff"/></g>
+  </defs>
+  <rect width="390" height="844" fill="url(#night)"/>
+  <g class="glow" filter="url(#soft)" opacity=".55"><ellipse cx="194" cy="438" rx="142" ry="225" fill="#84615b"/></g>
+  <!-- fine floating light motes -->
+  <g fill="#fff5df" opacity=".7">
+    <circle class="spark" cx="65" cy="282" r="1.5"/><circle class="spark" cx="326" cy="246" r="1.2"/>
+    <circle class="spark" cx="299" cy="382" r="1.5"/><circle class="spark" cx="77" cy="465" r="1.1"/>
+    <circle class="spark" cx="337" cy="523" r="1.4"/><circle class="spark" cx="44" cy="566" r="1.1"/>
+    <circle class="spark" cx="290" cy="190" r="1.2"/><circle class="spark" cx="116" cy="205" r="1.3"/>
+    <circle class="spark" cx="343" cy="330" r="1"/><circle class="spark" cx="52" cy="376" r="1.2"/>
+  </g>
+  <!-- gathered green stems -->
+  <g fill="none" stroke="url(#stem)" stroke-linecap="round">
+    <path d="M201 748 C193 650 184 521 191 321" stroke-width="5"/>
+    <path d="M201 748 C174 646 144 542 112 431" stroke-width="4"/>
+    <path d="M204 748 C227 664 251 585 267 519" stroke-width="3.5"/>
+  </g>
+  <!-- leaves, opening from the stems -->
+  <g>
+    <use href="#leafShape" transform="translate(196 677) rotate(-151) scale(1.12)"/>
+    <use href="#leafShape" transform="translate(199 632) rotate(-17) scale(1.15 .92)"/>
+    <use href="#leafShape" transform="translate(193 713) rotate(158) scale(.9 .82)"/>
+    <use href="#leafShape" transform="translate(198 590) rotate(-145) scale(.82 .82)"/>
+    <use href="#leafShape" transform="translate(205 690) rotate(-31) scale(.75 .75)"/>
+  </g>
+  <!-- two white lilies, gently swaying -->
+  <g class="flower-a"><use href="#lily" transform="translate(193 323) scale(1.02)"/></g>
+  <g class="flower-b"><use href="#lily" transform="translate(111 433) scale(.82) rotate(-8)"/></g>
+  <!-- white lily bud -->
+  <g class="bud" transform="translate(267 520) rotate(25)">
+    <path d="M0 10 C-24-10-19-50-8-77 C-4-88 0-95 0-95 C5-83 17-64 18-42 C20-19 10 1 0 10Z" fill="url(#petal)" stroke="#fffdf5" stroke-width="1.4" filter="url(#petalGlow)"/>
+    <path d="M0 5 Q1-45 0-88" fill="none" stroke="#b6c89a" stroke-width="2"/>
+    <path d="M0 0 C0 22-8 46-13 63" fill="none" stroke="#7e9e61" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <g opacity=".42" fill="#e6d9ca" font-family="monospace" font-size="7" letter-spacing="2">
+    <text x="20" y="792">SANA ÖZEL · BEYAZ ZAMBAKLAR</text>
+  </g>
+</svg>
+</main>
 </body>
 </html>
