@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#040203">
+  <meta name="description" content="Karanlıkta ışıldayan beyaz zambaklar.">
+  <title>Beyaz Zambaklar</title>
+  <style>
+    :root { color-scheme: dark; background: #040203; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #040203; }
+    body { display: grid; place-items: center; touch-action: manipulation; }
+    #frame { position: relative; width: min(100vw, 56.25vh); height: min(100vh, 177.7778vw); overflow: hidden; background: #040203; }
+    canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+    #scene { display: none; }
+    #hint { position: absolute; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
+      text-align: center; color: rgba(230,220,210,.42); font: 11px/1.4 system-ui,sans-serif;
+      letter-spacing: .12em; pointer-events: none; transition: opacity .8s; }
+    #frame.playing #hint { opacity: 0; }
+    @media (max-aspect-ratio: 9/16) { #frame { width: 100vw; height: 100vh; } }
+  </style>
+</head>
+<body>
+  <main id="frame" aria-label="Karanlık fonda parlayan beyaz zambak buketi">
+    <canvas id="scene"></canvas>
+    <canvas id="art"></canvas>
+    <div id="hint">DURAKLATMAK İÇİN DOKUN</div>
+  </main>
+<script>
+(() => {
+  'use strict';
+  const frame = document.querySelector('#frame');
+  const art = document.querySelector('#art');
+  const out = art.getContext('2d', { alpha: false });
+  const scene = document.querySelector('#scene');
+  const ctx = scene.getContext('2d', { alpha: false });
+  const TAU = Math.PI * 2;
+  const ramps = [' .,:;~', '.,:;+*#', '.,:;+*', '.:+*', '.:;+*', '.:+*', '.+*', '=+*'];
+  const ink = [0.30, 0.59, 0.11];
+  let width = 1, height = 1, cellW = 8, cellH = 10, cols = 1, rows = 1;
+  let start = performance.now(), pausedAt = 0, paused = false, last = 0, frameId;
+  let stars = [];
+
+  function resize() {
+    const box = frame.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    width = box.width; height = box.height;
+    scene.width = Math.max(1, Math.round(width * .48));
+    scene.height = Math.max(1, Math.round(height * .48));
+    art.width = Math.round(width * dpr); art.height = Math.round(height * dpr);
+    out.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const fontSize = Math.max(7, Math.min(10, Math.round(width / 48)));
+    out.font = `bold ${fontSize}px Consolas, "Courier New", monospace`;
+    cellW = Math.max(5, out.measureText('0').width);
+    cellH = fontSize * .96;
+    cols = Math.ceil(width / cellW); rows = Math.ceil(height / cellH);
+    stars = Array.from({ length: 120 }, (_, i) => ({
+      x: random(), y: random(), r: .3 + random() * 1.0,
+      speed: .45 + random() * 1.8, phase: random() * TAU,
+      warm: i % 5 === 0
+    }));
+  }
+  function random() { // stable seeded star field
+    random.seed = (random.seed * 1664525 + 1013904223) >>> 0;
+    return random.seed / 4294967296;
+  }
+  random.seed = 23;
+  new ResizeObserver(resize).observe(frame);
+  resize();
+
+  function glow(x, y, r, rgb, alpha) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${rgb},${alpha})`);
+    g.addColorStop(.34, `rgba(${rgb},${alpha * .28})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g; ctx.fillRect(x-r, y-r, r*2, r*2);
+  }
+
+  function drawBackground(t) {
+    ctx.fillStyle = '#040203'; ctx.fillRect(0, 0, width, height);
+    const haze = ctx.createRadialGradient(width*.5, height*.5, 0, width*.5, height*.5, height*.68);
+    haze.addColorStop(0, 'rgba(65,49,46,.20)');
+    haze.addColorStop(.45, 'rgba(35,22,23,.12)');
+    haze.addColorStop(1, 'rgba(4,2,3,0)');
+    ctx.fillStyle = haze; ctx.fillRect(0,0,width,height);
+    // Quiet smoke-like veils behind the bouquet.
+    for (let i=0;i<5;i++) {
+      const x=width*(.20+i*.15)+Math.sin(t*.12+i*2)*width*.025;
+      const y=height*(.48+i*.055)+Math.cos(t*.16+i)*height*.025;
+      glow(x,y,width*.27, i%2 ? '177,137,124' : '120,103,92', .055);
+    }
+    for (const s of stars) {
+      const a=.12+.62*(.5+.5*Math.sin(t*s.speed+s.phase));
+      ctx.beginPath();ctx.arc(s.x*width,s.y*height,s.r,0,TAU);
+      ctx.fillStyle=s.warm?`rgba(255,229,190,${a})`:`rgba(255,249,238,${a})`;
+      ctx.shadowColor=s.warm?'#ffdca6':'#fff';ctx.shadowBlur=5;ctx.fill();ctx.shadowBlur=0;
+    }
+  }
+
+  function drawLeaf(x,y,angle,len,wide,t,amount=1) {
+    if(amount<=0)return;
+    ctx.save();ctx.globalAlpha=amount;
+    ctx.translate(x,y);ctx.rotate(angle+Math.sin(t*.55+x)*.018);
+    ctx.beginPath();ctx.moveTo(0,0);
+    ctx.bezierCurveTo(len*.24,-wide,len*.74,-wide*.74,len,0);
+    ctx.bezierCurveTo(len*.74,wide*.74,len*.24,wide*.42,0,0);
+    const g=ctx.createLinearGradient(0,-wide,len,wide);
+    g.addColorStop(0,'#cde7ad');g.addColorStop(.30,'#85b875');g.addColorStop(.68,'#46734c');g.addColorStop(1,'#19372a');
+    ctx.fillStyle=g;ctx.shadowColor='#a6e695';ctx.shadowBlur=9;ctx.fill();ctx.shadowBlur=0;
+    ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(len*.48,-wide*.04,len,0);
+    ctx.strokeStyle='rgba(236,255,215,.55)';ctx.lineWidth=1;ctx.stroke();ctx.restore();
+  }
+
+  function drawStem(a,b,bend=0,amount=1) {
+    if(amount<=0)return;
+    ctx.save();ctx.globalAlpha=amount;
+    ctx.beginPath();ctx.moveTo(a[0],a[1]);
+    ctx.bezierCurveTo(a[0]+bend,a[1]+(b[1]-a[1])*.34,b[0]-bend*.5,b[1]-(b[1]-a[1])*.24,b[0],b[1]);
+    const g=ctx.createLinearGradient(a[0],a[1],b[0],b[1]);
+    g.addColorStop(0,'#abc982');g.addColorStop(.46,'#58804a');g.addColorStop(1,'#29452e');
+    ctx.strokeStyle=g;ctx.lineWidth=Math.max(2,width*.008);ctx.lineCap='round';
+    ctx.shadowColor='#9cce79';ctx.shadowBlur=5;ctx.stroke();ctx.shadowBlur=0;ctx.restore();
+  }
+
+  function petalPath(len, wide) {
+    ctx.beginPath();ctx.moveTo(0,0);
+    ctx.bezierCurveTo(-wide*.45,-len*.23,-wide*.70,-len*.68,-wide*.20,-len*.94);
+    ctx.quadraticCurveTo(0,-len*1.06,wide*.20,-len*.94);
+    ctx.bezierCurveTo(wide*.70,-len*.68,wide*.45,-len*.23,0,0);
+    ctx.closePath();
+  }
+
+  function drawLily(x,y,size,rotation,t,phase,bloom) {
+    const breath=1+.012*Math.sin(t*.9+phase);
+    glow(x,y,size*1.55,'255,239,214',.13);
+    ctx.save();ctx.translate(x,y);ctx.rotate(rotation+Math.sin(t*.32+phase)*.012);ctx.scale(size*breath,size*breath);
+    // Six long, recurved white tepals in alternating layers.
+    const order=[1,3,5,0,2,4];
+    for(const k of order){
+      ctx.save();ctx.rotate(TAU*k/6);
+      const outer=k%2===0, len=(outer?1.25:1.08)*(.48+.52*bloom), wide=outer?.31:.245;
+      ctx.rotate((outer?-.23:.16)+(1-bloom)*.50);
+      petalPath(len,wide);
+      const shade=ctx.createLinearGradient(0,-len,0,.04);
+      shade.addColorStop(0,'#fffefa');shade.addColorStop(.38,'#ffffff');
+      shade.addColorStop(.77,'#f5f2e9');shade.addColorStop(1,'#d8d5ca');
+      ctx.fillStyle=shade;ctx.shadowColor='rgba(255,248,231,.72)';ctx.shadowBlur=13;ctx.fill();ctx.shadowBlur=0;
+      ctx.strokeStyle='rgba(255,255,250,.72)';ctx.lineWidth=.006;ctx.stroke();
+      // Delicate ivory veins and the pale golden throat.
+      for(let v=-2;v<=2;v++){
+        ctx.beginPath();ctx.moveTo(v*.023,-.08);
+        ctx.quadraticCurveTo(v*.045,-len*.46,v*.072,-len*.86);
+        ctx.strokeStyle=v===0?'rgba(255,255,247,.68)':'rgba(198,187,160,.25)';
+        ctx.lineWidth=v===0?.007:.004;ctx.stroke();
+      }
+      const throat=ctx.createRadialGradient(0,-.16,.01,0,-.20,.31);
+      throat.addColorStop(0,'rgba(223,185,99,.72)');throat.addColorStop(1,'rgba(250,238,206,0)');
+      ctx.fillStyle=throat;ctx.beginPath();ctx.ellipse(0,-.20,.105,.29,0,0,TAU);ctx.fill();
+      ctx.restore();
+    }
+    // Six golden anthers and a slightly longer central pistil.
+    for(let k=0;k<7;k++){
+      const pistil=k===6, a=TAU*k/6+.24;
+      const reach=pistil?.78:.64, spread=pistil?.07:.20;
+      const ex=Math.cos(a)*spread, ey=-reach;
+      ctx.beginPath();ctx.moveTo(0,-.035);
+      ctx.quadraticCurveTo(ex*.5,-reach*.43,ex,ey);
+      ctx.strokeStyle=pistil?'#fff0d1':'#fff4df';ctx.lineWidth=pistil?.014:.011;
+      ctx.shadowColor='#fff0d1';ctx.shadowBlur=4;ctx.stroke();ctx.shadowBlur=0;
+      ctx.beginPath();ctx.ellipse(ex,ey,pistil?.043:.057,pistil?.026:.024,a,0,TAU);
+      ctx.fillStyle=pistil?'#f2dcb0':'#bd8437';ctx.shadowColor='#ffd78d';ctx.shadowBlur=6;ctx.fill();ctx.shadowBlur=0;
+    }
+    ctx.restore();
+  }
+
+  function drawBouquet(t) {
+    const unit=Math.min(width,height*.56);
+    const knot=[width*.52,height*.84];
+    // Two lily heads follow the source LILIES layout and staggered bloom times.
+    const flowerA=[width*.52,height*.31], flowerB=[width*.30,height*.46];
+    const stemA=smoothstep(0,1.4,t), stemB=smoothstep(.12,1.4,t);
+    const leafGrowth=smoothstep(.9,1.9,t), budGrowth=smoothstep(1.3,2.8,t);
+    drawStem(knot,flowerA,-width*.035,stemA);
+    drawStem(knot,flowerB,width*.06,stemB);
+    drawLeaf(width*.51,height*.69,-2.86,width*.25,width*.048,t,leafGrowth);
+    drawLeaf(width*.53,height*.72,-.27,width*.29,width*.052,t,leafGrowth);
+    drawLeaf(width*.51,height*.76,2.76,width*.21,width*.041,t,leafGrowth);
+    drawLeaf(width*.52,height*.65,-1.56,width*.18,width*.036,t,leafGrowth);
+    drawLeaf(width*.54,height*.77,.85,width*.16,width*.032,t,leafGrowth);
+    const bloomA=smoothstep(1.6,3.5,t), bloomB=smoothstep(1.0,3.0,t);
+    drawLily(...flowerA,unit*.36,-.12,t,.2,bloomA);
+    drawLily(...flowerB,unit*.33,-.48,t,1.7,bloomB);
+    // The source includes a third closed flower bud beside the lily heads.
+    const bx=width*.68,by=height*.61,bs=unit*.115*budGrowth;
+    if(budGrowth<=0)return;
+    ctx.save();ctx.translate(bx,by);ctx.rotate(.34+Math.sin(t*.5)*.025);ctx.scale(bs,bs);
+    ctx.beginPath();ctx.moveTo(0,.12);ctx.bezierCurveTo(-.37,-.08,-.25,-.80,0,-1.0);
+    ctx.bezierCurveTo(.25,-.80,.37,-.08,0,.12);ctx.closePath();
+    const bud=ctx.createLinearGradient(-.22,-.7,.20,.1);bud.addColorStop(0,'#fffefa');bud.addColorStop(.65,'#e9e6dc');bud.addColorStop(1,'#7ca36a');
+    ctx.fillStyle=bud;ctx.shadowColor='#fff1d8';ctx.shadowBlur=8;ctx.fill();ctx.shadowBlur=0;ctx.restore();
+    // Soft glimmer gathered around the bouquet knot.
+    glow(knot[0],knot[1],unit*.23,'255,224,180',.14);
+  }
+
+  function paintAscii() {
+    const pixels=ctx.getImageData(0,0,scene.width,scene.height).data;
+    out.setTransform(art.width/width,0,0,art.height/height,0,0);
+    out.fillStyle='#040203';out.fillRect(0,0,width,height);
+    out.font=`bold ${Math.max(7,Math.min(10,Math.round(width/48)))}px Consolas, "Courier New", monospace`;
+    out.textBaseline='middle';
+    const sx=scene.width/cols,sy=scene.height/rows;
+    for(let row=0;row<rows;row++){
+      const py=Math.min(scene.height-1,Math.floor((row+.5)*sy));
+      for(let col=0;col<cols;col++){
+        const px=Math.min(scene.width-1,Math.floor((col+.5)*sx));
+        const i=(py*scene.width+px)*4;
+        let r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+        const light=r*ink[0]+g*ink[1]+b*ink[2];
+        if(light<10)continue;
+        const kind=(g>r*1.12&&g>b*.9)?2:(r>b*1.18&&r>g*1.05?6:(light>175?1:0));
+        const ramp=ramps[kind],ch=ramp[Math.min(ramp.length-1,Math.floor(Math.min(.999,light/255)*ramp.length))];
+        out.fillStyle=`rgb(${r},${g},${b})`;
+        out.fillText(ch,col*cellW,row*cellH+cellH*.52);
+      }
+    }
+  }
+
+  function render(now) {
+    frameId=requestAnimationFrame(render);
+    if(paused||now-last<33)return;
+    last=now;
+    const elapsed=(now-start)/1000;
+    const t=elapsed<4?elapsed:4+(elapsed-4)%11;
+    ctx.setTransform(scene.width/width,0,0,scene.height/height,0,0);
+    drawBackground(t);drawBouquet(t);paintAscii();
+  }
+  function toggle() {
+    if(paused){start+=performance.now()-pausedAt;paused=false;frame.classList.add('playing');}
+    else{paused=true;pausedAt=performance.now();frame.classList.remove('playing');}
+  }
+  frame.addEventListener('click',toggle);
+  window.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();toggle();}});
+  window.addEventListener('resize',resize,{passive:true});
+  frameId=requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
